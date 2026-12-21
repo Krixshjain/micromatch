@@ -59,6 +59,15 @@ jobs:
           restore-keys: ${{ runner.os }}-sonar
       - uses: SonarSource/sonarqube-auth-action@b372e2c2930aadfcc4f4399446da1e12772709ad # v1.2.0
         id: auth
+      - name: Prepare the PR analysis evidence path
+        if: github.event_name != 'push'
+        id: report
+        shell: bash
+        env:
+          PR_HEAD: ${{ steps.draft.outputs.branch || github.event.pull_request.head.ref }}
+        run: |
+          [[ "$PR_HEAD" =~ ^[a-zA-Z0-9_./-]{1,200}$ ]]
+          printf 'file=%s/report-task.txt\n' "$(mktemp -d "$RUNNER_TEMP/night-crew-sonar.XXXXXXXX")" >> "$GITHUB_OUTPUT"
       - name: SonarQube Scan
         if: github.event_name != 'workflow_dispatch'
         uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16
@@ -66,6 +75,8 @@ jobs:
           args: >
             -Dsonar.organization=${{ steps.auth.outputs.organization }}
             -Dsonar.projectKey=${{ steps.auth.outputs.project-key }}
+            ${{ steps.report.outputs.file && format('-Dsonar.scanner.metadataFilePath={0}', steps.report.outputs.file) || '' }}
+            ${{ github.event_name == 'pull_request' && format('-Dsonar.pullrequest.key={0} -Dsonar.pullrequest.branch={1} -Dsonar.pullrequest.base=master -Dsonar.scm.revision={2}', github.event.pull_request.number, github.event.pull_request.head.ref, github.event.pull_request.head.sha) || '' }}
       - name: 'SonarQube Scan (draft #2)'
         if: github.event_name == 'workflow_dispatch'
         uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16
@@ -80,3 +91,35 @@ jobs:
             -Dsonar.pullrequest.github.repository=Krixshjain/micromatch
             -Dsonar.scm.revision=${{ steps.draft.outputs.head }}
             -Dsonar.qualitygate.wait=true
+            -Dsonar.scanner.metadataFilePath=${{ steps.report.outputs.file }}
+      - name: Record SonarQube PR evidence
+        if: github.event_name != 'push'
+        shell: bash
+        env:
+          REPORT: ${{ steps.report.outputs.file }}
+          EXPECTED_PROJECT: ${{ steps.auth.outputs.project-key }}
+          EXPECTED_SHA: ${{ steps.draft.outputs.head || github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ steps.draft.outputs.head && '2' || github.event.pull_request.number }}
+          HEAD_BRANCH: ${{ steps.draft.outputs.branch || github.event.pull_request.head.ref }}
+          BASE_BRANCH: ${{ steps.draft.outputs.head && 'master' || github.event.pull_request.base.ref }}
+        run: |
+          test -f "$REPORT" && test ! -L "$REPORT" && test "$(wc -c < "$REPORT")" -le 8192 || exit 1
+          property() {
+            awk -v key="$1" 'index($0, key "=") == 1 { n++; value=substr($0, length(key)+2) }
+              END { if (n != 1 || value == "") exit 1; sub(/\r$/, "", value); print value }' "$REPORT"
+          }
+          project=$(property projectKey)
+          task=$(property ceTaskId)
+          server=$(property serverUrl)
+          url=$(property ceTaskUrl)
+          revision=$(git rev-parse --verify HEAD)
+          [[ "$project" =~ ^[a-zA-Z0-9_.:-]{1,400}$ && "$project" == "$EXPECTED_PROJECT" ]]
+          [[ "$task" =~ ^[a-zA-Z0-9_-]{1,100}$ && "$revision" =~ ^[a-f0-9]{40}$ && "$revision" == "$EXPECTED_SHA" ]]
+          [[ "$PR_NUMBER" =~ ^[1-9][0-9]{0,9}$ && -n "$HEAD_BRANCH" && "$BASE_BRANCH" == master ]]
+          [[ "$server" =~ ^https://(sonarcloud\.io|sonarqube\.us|sonarqube\.au)/?$ ]]
+          server=${server%/}
+          [[ "$url" == "$server/api/ce/task?id=$task" ]]
+          evidence=$(jq -cn --arg taskId "$task" --arg projectKey "$project" --arg origin "$server" --arg revision "$revision" \
+            --arg pr "$PR_NUMBER" --arg head "$HEAD_BRANCH" --arg base "$BASE_BRANCH" \
+            '{taskId:$taskId,projectKey:$projectKey,origin:$origin,revision:$revision,pr:$pr,head:$head,base:$base}')
+          printf 'NIGHT_CREW_SONAR_EVIDENCE_V1 %s\n' "$evidence"
