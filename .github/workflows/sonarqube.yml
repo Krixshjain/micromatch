@@ -6,6 +6,7 @@ on:
   pull_request:
     branches: [master]
     types: [opened, synchronize, reopened]
+  workflow_dispatch:
 
 jobs:
   sonarqube:
@@ -13,17 +14,43 @@ jobs:
     if: >-
       github.repository == 'Krixshjain/micromatch' &&
       (github.event_name == 'push' ||
-      github.event.pull_request.head.repo.full_name == github.repository)
+      (github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master'))
     runs-on: ubuntu-latest
     permissions:
       contents: read
       id-token: write
+      pull-requests: read
     steps:
+      - name: Verify the approved draft before manual analysis
+        if: github.event_name == 'workflow_dispatch'
+        id: draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_HEAD: 3f046a2bf37e077e456fca7f4e5083f352c87d6c
+          EXPECTED_BRANCH: night-crew/893d1db644ba267d787df3b6afbb80e0e95cb764c4102a46a97154d8fa87cec9
+        run: |
+          gh api repos/Krixshjain/micromatch/pulls/2 | jq -e \
+            --arg head "$EXPECTED_HEAD" --arg branch "$EXPECTED_BRANCH" '
+              .number == 2 and .state == "open" and .draft == true and
+              .base.ref == "master" and .base.repo.full_name == "Krixshjain/micromatch" and
+              .head.repo.full_name == .base.repo.full_name and
+              .head.ref == $branch and .head.sha == $head
+            ' > /dev/null
+          printf 'head=%s\nbranch=%s\n' "$EXPECTED_HEAD" "$EXPECTED_BRANCH" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ steps.draft.outputs.head || github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Confirm the manual scan checkout
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        env:
+          EXPECTED_HEAD: ${{ steps.draft.outputs.head }}
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
       - name: Cache SonarQube packages
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
@@ -33,8 +60,23 @@ jobs:
       - uses: SonarSource/sonarqube-auth-action@b372e2c2930aadfcc4f4399446da1e12772709ad # v1.2.0
         id: auth
       - name: SonarQube Scan
+        if: github.event_name != 'workflow_dispatch'
         uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16
         with:
           args: >
             -Dsonar.organization=${{ steps.auth.outputs.organization }}
             -Dsonar.projectKey=${{ steps.auth.outputs.project-key }}
+      - name: 'SonarQube Scan (draft #2)'
+        if: github.event_name == 'workflow_dispatch'
+        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16
+        with:
+          args: >
+            -Dsonar.organization=${{ steps.auth.outputs.organization }}
+            -Dsonar.projectKey=${{ steps.auth.outputs.project-key }}
+            -Dsonar.pullrequest.key=2
+            -Dsonar.pullrequest.branch=${{ steps.draft.outputs.branch }}
+            -Dsonar.pullrequest.base=master
+            -Dsonar.pullrequest.provider=github
+            -Dsonar.pullrequest.github.repository=Krixshjain/micromatch
+            -Dsonar.scm.revision=${{ steps.draft.outputs.head }}
+            -Dsonar.qualitygate.wait=true
