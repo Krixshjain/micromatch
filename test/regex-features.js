@@ -155,7 +155,7 @@ describe('regex features', () => {
 
   describe('lookarounds', () => {
     it('should support regex lookbehinds', () => {
-      if (parseInt(version.slice(1), 10) >= 10) {
+      if (Number.parseInt(version.slice(1), 10) >= 10) {
         assert(mm.isMatch('foo/cbaz', 'foo/*(?<!d)baz'));
         assert(!mm.isMatch('foo/cbaz', 'foo/*(?<!c)baz'));
         assert(!mm.isMatch('foo/cbaz', 'foo/*(?<=d)baz'));
