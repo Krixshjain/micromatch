@@ -57,7 +57,7 @@ describe('bash options and features:', () => {
     it('should support character classes', () => {
       let f = fixtures.slice();
       f.push('baz', 'bzz', 'BZZ', 'beware', 'BewAre');
-      f.sort();
+      f.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 
       assert.deepEqual(mm(f, 'a*[^c]'), ['abd', 'abe']);
       assert.deepEqual(mm(['a-b', 'aXb'], 'a[X-]b'), ['a-b', 'aXb']);
@@ -77,13 +77,13 @@ describe('bash options and features:', () => {
         // should not match backslashes on windows, since backslashes are path
         // separators and negation character classes should not match path separators
         // unless it's explicitly defined in the character class
-        assert.deepEqual(mm(f, '[^a-c]*'), ['d', 'dd', 'de', 'Beware', 'BewAre', 'BZZ', '*', '**', '\\*'].sort());
-        assert.deepEqual(mm(f, '[^a-c]*', { bash: false }), ['d', 'dd', 'de', 'BewAre', 'Beware', 'BZZ', '*', '**', '\\*'].sort());
-        assert.deepEqual(mm(f, '[^a-c]*', { nocase: true }), ['d', 'dd', 'de', '*', '**', '\\*'].sort());
+        assert.deepEqual(mm(f, '[^a-c]*'), ['d', 'dd', 'de', 'Beware', 'BewAre', 'BZZ', '*', '**', '\\*'].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
+        assert.deepEqual(mm(f, '[^a-c]*', { bash: false }), ['d', 'dd', 'de', 'BewAre', 'Beware', 'BZZ', '*', '**', '\\*'].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
+        assert.deepEqual(mm(f, '[^a-c]*', { nocase: true }), ['d', 'dd', 'de', '*', '**', '\\*'].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
       } else {
-        assert.deepEqual(mm(f, '[^a-c]*'), ['*', '**', 'BZZ', 'BewAre', 'Beware', '\\*', 'd', 'dd', 'de', '\\\\'].sort());
-        assert.deepEqual(mm(f, '[^a-c]*', { bash: false }), ['*', '**', 'BZZ', 'BewAre', 'Beware', '\\*', 'd', 'dd', 'de', '\\\\'].sort());
-        assert.deepEqual(mm(f, '[^a-c]*', { nocase: true }), ['*', '**', '\\*', 'd', 'dd', 'de', '\\\\'].sort());
+        assert.deepEqual(mm(f, '[^a-c]*'), ['*', '**', 'BZZ', 'BewAre', 'Beware', '\\*', 'd', 'dd', 'de', '\\\\'].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
+        assert.deepEqual(mm(f, '[^a-c]*', { bash: false }), ['*', '**', 'BZZ', 'BewAre', 'Beware', '\\*', 'd', 'dd', 'de', '\\\\'].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
+        assert.deepEqual(mm(f, '[^a-c]*', { nocase: true }), ['*', '**', '\\*', 'd', 'dd', 'de', '\\\\'].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
       }
     });
 
