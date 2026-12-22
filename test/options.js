@@ -204,7 +204,7 @@ describe('options', () => {
     });
 
     it('should strip leading `./`', () => {
-      let fixtures = ['./a', './a/a/a', './a/a/a/a', './a/a/a/a/a', './a/b', './a/x', './z/z', 'a', 'a/a', 'a/a/b', 'a/c', 'b', 'x/y'].sort();
+      let fixtures = ['./a', './a/a/a', './a/a/a/a', './a/a/a/a/a', './a/b', './a/x', './z/z', 'a', 'a/a', 'a/a/b', 'a/c', 'b', 'x/y'].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
       let format = str => str.replace(/^\.\//, '');
       let opts = { format };
       assert.deepEqual(mm(fixtures, '*', opts), ['a', 'b']);
